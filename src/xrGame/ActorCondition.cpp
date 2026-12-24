@@ -116,6 +116,11 @@ void CActorCondition::LoadCondition(LPCSTR entity_section)
     m_fV_SatietyPower = pSettings->r_float(section, "satiety_power_v");
     m_fV_SatietyHealth = pSettings->r_float(section, "satiety_health_v");
 
+    m_fV_Thirst = pSettings->read_if_exists<float>(section, "thirst_v", 0.0f);
+    m_fV_ThirstPower = pSettings->read_if_exists<float>(section, "thirst_power_v", 0.0f);
+    m_fThirstCritical = pSettings->read_if_exists<float>(section, "thirst_critical", 0.7f);
+    clamp(m_fThirstCritical, 0.01f, 0.99f);
+
     m_MaxWalkWeight = pSettings->r_float(section, "max_walk_weight");
 
     m_zone_max_power[ALife::infl_rad] = pSettings->read_if_exists<float>(section, "radio_zone_max_power", 1.0f);
@@ -175,6 +180,7 @@ void CActorCondition::UpdateCondition()
     if (psActorFlags.test(AF_GODMODE_RT))
     {
         UpdateSatiety();
+        UpdateThirst();
         UpdateBoosters();
 
         m_fAlcohol += m_fV_Alcohol * m_fDeltaTime;
@@ -270,6 +276,7 @@ void CActorCondition::UpdateCondition()
     };
 
     UpdateSatiety();
+    UpdateThirst();
     UpdateBoosters();
 
     inherited::UpdateCondition();
@@ -439,6 +446,21 @@ void CActorCondition::UpdateSatiety()
     }
 }
 
+void CActorCondition::UpdateThirst()
+{
+    if (!IsThirstEnabled() || !IsGameTypeSingle())
+        return;
+
+    ChangeThirst(m_fV_Thirst * m_fDeltaTime);
+
+    // Above the critical level thirst drains stamina, the stronger the closer it is to the maximum
+    if (m_fThirst > m_fThirstCritical && CanBeHarmed() && !psActorFlags.test(AF_GODMODE_RT))
+    {
+        const float thirst_koef = (m_fThirst - m_fThirstCritical) / (1.0f - m_fThirstCritical);
+        m_fDeltaPower -= m_fV_ThirstPower * thirst_koef * m_fDeltaTime;
+    }
+}
+
 CWound* CActorCondition::ConditionHit(SHit* pHDS)
 {
     if (GodMode())
@@ -522,7 +544,12 @@ void CActorCondition::save(NET_Packet& output_packet)
 {
     inherited::save(output_packet);
     save_data(m_fAlcohol, output_packet);
-    save_data(m_condition_flags, output_packet);
+
+    // Vanilla save format is kept when thirst is disabled
+    Flags16 saved_flags = m_condition_flags;
+    saved_flags.set(eThirstSaved, IsThirstEnabled());
+    save_data(saved_flags, output_packet);
+
     save_data(m_fSatiety, output_packet);
 
     save_data(m_curr_medicine_influence.fHealth, output_packet);
@@ -543,6 +570,9 @@ void CActorCondition::save(NET_Packet& output_packet)
         output_packet.w_float(b->second.fBoostValue);
         output_packet.w_float(b->second.fBoostTime);
     }
+
+    if (IsThirstEnabled())
+        save_data(m_fThirst, output_packet);
 }
 
 void CActorCondition::load(IReader& input_packet)
@@ -550,6 +580,8 @@ void CActorCondition::load(IReader& input_packet)
     inherited::load(input_packet);
     load_data(m_fAlcohol, input_packet);
     load_data(m_condition_flags, input_packet);
+    const bool thirst_saved = m_condition_flags.test(eThirstSaved);
+    m_condition_flags.set(eThirstSaved, FALSE);
     load_data(m_fSatiety, input_packet);
 
     load_data(m_curr_medicine_influence.fHealth, input_packet);
@@ -572,6 +604,13 @@ void CActorCondition::load(IReader& input_packet)
         m_booster_influences[B.m_type] = B;
         BoostParameters(B);
     }
+
+    m_fThirst = 0.0f; // saves made without thirst
+    if (thirst_saved)
+    {
+        load_data(m_fThirst, input_packet);
+        clamp(m_fThirst, 0.0f, 1.0f);
+    }
 }
 
 void CActorCondition::reinit()
@@ -579,6 +618,7 @@ void CActorCondition::reinit()
     inherited::reinit();
     m_bLimping = false;
     m_fSatiety = 1.f;
+    m_fThirst = 0.f;
 }
 
 void CActorCondition::ChangeAlcohol(float value) { m_fAlcohol += value; }
@@ -586,6 +626,14 @@ void CActorCondition::ChangeSatiety(float value)
 {
     m_fSatiety += value;
     clamp(m_fSatiety, 0.0f, 1.0f);
+}
+
+void CActorCondition::ChangeThirst(float value)
+{
+    if (!IsThirstEnabled())
+        return;
+    m_fThirst += value;
+    clamp(m_fThirst, 0.0f, 1.0f);
 }
 
 void CActorCondition::BoostParameters(const SBooster& B)

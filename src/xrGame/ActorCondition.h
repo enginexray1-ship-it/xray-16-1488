@@ -26,6 +26,8 @@ private:
         ePhyHealthMinReached = (1 << 6),
         eCantWalkWeight = (1 << 7),
         eCantWalkWeightReached = (1 << 8),
+        // Only set in save data: thirst value is stored after the boosters
+        eThirstSaved = (1 << 15),
     };
     Flags16 m_condition_flags;
 
@@ -34,6 +36,7 @@ private:
     CActorDeathEffector* m_death_effector;
     void UpdateTutorialThresholds();
     void UpdateSatiety();
+    void UpdateThirst();
     virtual void UpdateRadiation();
 
 public:
@@ -49,6 +52,7 @@ public:
 
     virtual void ChangeAlcohol(const float value);
     virtual void ChangeSatiety(const float value);
+    void ChangeThirst(const float value) override;
 
     void BoostParameters(const SBooster& B);
     void DisableBoostParameters(const SBooster& B);
@@ -89,6 +93,10 @@ public:
     float GetAlcohol() { return m_fAlcohol; }
     float GetPsy() { return 1.0f - GetPsyHealth(); }
     float GetSatiety() { return m_fSatiety; }
+    // Thirst: 0 - not thirsty, 1 - extremely thirsty. Disabled unless thirst_v is set in the config
+    bool IsThirstEnabled() const { return m_fV_Thirst > 0.0f; }
+    float GetThirst() const override { return m_fThirst; }
+    float ThirstCritical() const { return m_fThirstCritical; }
     IC float GetSatietyPower() const { return m_fV_SatietyPower * m_fSatiety; };
     void AffectDamage_InjuriousMaterialAndMonstersInfluence();
     float GetInjuriousMaterialDamage();
@@ -130,6 +138,11 @@ protected:
     float m_fV_SatietyPower;
     float m_fV_SatietyHealth;
     float m_fSatietyCritical;
+    //--
+    float m_fThirst{};
+    float m_fV_Thirst{};
+    float m_fV_ThirstPower{};
+    float m_fThirstCritical{ 0.7f };
     //--
     float m_fPowerLeakSpeed;
 
